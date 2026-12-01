@@ -273,6 +273,74 @@ chmod 0755 /usr/libexec/linuwu-fan-control
 bash -n /usr/libexec/linuwu-fan-control
 systemctl enable linuwu-fan-control.service
 
+### nvdriver (QuixiAI/nvdriver) https://github.com/QuixiAI/nvdriver/: EXPERIMENTAL, build + sign only
+# Paste this AFTER the Linuwu-Sense section of build.sh. It reuses KVER,
+# SIGN_KEY and SIGN_CERT from there, and inherits `set -ouex pipefail`.
+#
+# The modules go to /usr/lib/nvdriver/, NOT /usr/lib/modules/. That means
+# depmod never indexes them, so nothing can autoload nvidia_rs at boot.
+
+NVDRIVER_COMMIT="33ff608a884fad3d16b41701ae23a78fa357ca4d" # COMMIT: Add MIT LICENSE and unify repository SPDX/Cargo/module licensing
+[[ "${NVDRIVER_COMMIT}" =~ ^[0-9a-f]{40}$ ]] || { echo "set NVDRIVER_COMMIT to a full 40-char sha"; exit 1; }
+
+# Rust toolchain lives in /tmp so none of it ends up in the final image.
+# Fedora's rust/cargo has no x86_64-unknown-none target, so use rustup.
+export RUSTUP_HOME=/tmp/nvdriver-rustup
+export CARGO_HOME=/tmp/nvdriver-cargo
+export PATH="${CARGO_HOME}/bin:${PATH}"
+dnf5 install -y rustup
+
+rm -rf /tmp/nvdriver && mkdir -p /tmp/nvdriver
+curl -fsSL "https://github.com/QuixiAI/nvdriver/archive/${NVDRIVER_COMMIT}.tar.gz" \
+    | tar -xz -C /tmp/nvdriver --strip-components=1
+
+KDIR="/usr/src/kernels/${KVER}"
+
+(
+    cd /tmp/nvdriver
+    rustup-init -y --profile minimal --default-toolchain none --no-modify-path
+    rustup toolchain install                # installs what rust-toolchain.toml pins (rustup >= 1.28)
+    rustup target add x86_64-unknown-none
+
+    # The build container's `uname -r` is NOT the image's kernel, so point
+    # everything at the image's kernel-devel. Extra vars are harmless if the
+    # Makefile ignores them; the vermagic check below catches a wrong build.
+    MAKE_VARS=(KVER="${KVER}" KDIR="${KDIR}" SYSSRC="${KDIR}" KERNEL_UNAME="${KVER}")
+    make "${MAKE_VARS[@]}" modules
+    make "${MAKE_VARS[@]}" uvm-bridge
+    make "${MAKE_VARS[@]}" modeset-bridge
+)
+
+NVDRIVER_KOS=(
+    /tmp/nvdriver/kernel-open/nvidia_rs.ko
+    /tmp/nvdriver/kernel-open/uvm_bridge/nvidia_rs_uvm_bridge.ko
+    /tmp/nvdriver/kernel-open/modeset_bridge/nvidia_rs_modeset_bridge.ko
+)
+
+for ko in "${NVDRIVER_KOS[@]}"; do
+    [[ -f "${ko}" ]] || { echo "missing ${ko}"; exit 1; }
+
+    # Must be built for the image's kernel, not the build container's
+    VERMAGIC="$(modinfo -F vermagic "${ko}")"
+    [[ "${VERMAGIC}" == "${KVER}"* ]] || { echo "${ko} vermagic '${VERMAGIC}' != ${KVER}"; exit 1; }
+
+    "${KDIR}/scripts/sign-file" sha256 "${SIGN_KEY}" "${SIGN_CERT}" "${ko}"
+    [[ -n "$(modinfo -F signer "${ko}")" ]] || { echo "${ko} is not signed"; exit 1; }
+
+    install -Dm0644 "${ko}" "/usr/lib/nvdriver/$(basename "${ko}")"
+done
+
+# The bridges are built against the STOCK nvidia modules (CONFIG_MODVERSIONS),
+# so print the stock version. Warn only, since I don't know what Bazzite ships.
+STOCK_NV="$(find "/usr/lib/modules/${KVER}" -name 'nvidia.ko*' | head -n1 || true)"
+if [[ -n "${STOCK_NV}" ]]; then
+    echo "Stock nvidia module version: $(modinfo -F version "${STOCK_NV}")"
+    echo "nvdriver README benchmarks against 580.178.04; mismatch = bridges may not line up"
+fi
+
+# NOTE: deliberately no depmod and no modprobe.d/blacklist changes.
+rm -rf /tmp/nvdriver /tmp/nvdriver-rustup /tmp/nvdriver-cargo
+
 # enable terra repo permanently
 dnf5 config-manager setopt terra.enabled=1
 
