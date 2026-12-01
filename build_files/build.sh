@@ -287,6 +287,7 @@ NVDRIVER_COMMIT="33ff608a884fad3d16b41701ae23a78fa357ca4d" # COMMIT: Add MIT LIC
 # Fedora's rust/cargo has no x86_64-unknown-none target, so use rustup.
 export RUSTUP_HOME=/tmp/nvdriver-rustup
 export CARGO_HOME=/tmp/nvdriver-cargo
+export RUSTC_BOOTSTRAP=1
 export PATH="${CARGO_HOME}/bin:${PATH}"
 dnf5 install -y rustup
 
