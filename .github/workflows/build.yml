@@ -5,7 +5,10 @@ on:
     branches:
       - main
   schedule:
-    - cron: '05 10 * * *'  # 10:05am UTC everyday
+    # Scheduled runs always use THIS file as it exists on main.
+    # The "Decide what to build" step matches on these exact cron strings, so update it if you edit them.
+    - cron: '05 10 * * 3'  # Wednesdays 10:05am UTC: build main -> :latest
+    - cron: '05 10 * * *'  # every day 10:05am UTC: build cachyos-test -> :cachyos-test
   push:
     branches:
       - main
@@ -18,15 +21,15 @@ env:
   IMAGE_REGISTRY: "ghcr.io/${{ github.repository_owner }}"  # do not edit
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref || github.run_id }}-${{ inputs.brand_name}}-${{ inputs.stream_name }}
+  # github.event.schedule keeps the Wednesday main build and the daily cachyos-test build
+  # from cancelling each other (both scheduled runs share github.ref = main)
+  group: ${{ github.workflow }}-${{ github.ref || github.run_id }}-${{ github.event.schedule }}
   cancel-in-progress: true
 
 jobs:
   build_push:
     name: Build and push image
     runs-on: ubuntu-26.04
-    env:
-      PUBLISH: ${{ github.event_name != 'pull_request' && (github.ref == format('refs/heads/{0}', github.event.repository.default_branch) || github.ref == 'refs/heads/cachyos-test') }}
 
     permissions:
       contents: read
@@ -34,9 +37,35 @@ jobs:
       id-token: write
 
     steps:
+      # Decides which branch to build and whether this run may publish.
+      # Publishing is only allowed for main and cachyos-test, and never for pull requests.
+      - name: Decide what to build
+        run: |
+          if [[ "${GITHUB_EVENT_NAME}" == "schedule" ]]; then
+            if [[ "${{ github.event.schedule }}" == "05 10 * * 3" ]]; then
+              BUILD_REF=main
+            else
+              BUILD_REF=cachyos-test
+            fi
+          else
+            BUILD_REF="${GITHUB_REF_NAME}"
+          fi
+
+          PUBLISH=false
+          if [[ "${GITHUB_EVENT_NAME}" != "pull_request" && ( "${BUILD_REF}" == "main" || "${BUILD_REF}" == "cachyos-test" ) ]]; then
+            PUBLISH=true
+          fi
+
+          echo "Building ${BUILD_REF}, publish=${PUBLISH}"
+          echo "BUILD_REF=${BUILD_REF}" >> "${GITHUB_ENV}"
+          echo "PUBLISH=${PUBLISH}" >> "${GITHUB_ENV}"
+
       # These stage versions are pinned by https://github.com/renovatebot/renovate
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          # only scheduled runs need an explicit branch; everything else builds the ref that triggered it
+          ref: ${{ github.event_name == 'schedule' && env.BUILD_REF || '' }}
 
       - name: Maximize build space
         uses: ublue-os/remove-unwanted-software@695eb75bc387dbcd9685a8e72d23439d8686cba6
@@ -78,7 +107,7 @@ jobs:
           just build \
             ${IMAGE_NAME} \
             ${DEFAULT_TAG}
-            
+
       # This is optional, this provides smaller delta updates
       - name: Rechunk with rpm-ostree
         id: rechunk
@@ -100,7 +129,7 @@ jobs:
       - name: Generate Build Tags
         id: gen-build-tags
         run: |
-          if [[ "${GITHUB_REF}" == "refs/heads/cachyos-test" ]]; then
+          if [[ "${BUILD_REF}" == "cachyos-test" ]]; then
             alias_tags="cachyos-test"
           else
             alias_tags="$(just generate-build-tags \
@@ -121,8 +150,7 @@ jobs:
             "${DEFAULT_TAG}" \
             "${ALIAS_TAGS}"
 
-      # These `if` statements are so that pull requests for your custom images do not make it publish any packages under your name without you knowing
-      # They also check if the runner is on the default branch so that things like the merge queue (if you enable it), are going to work
+      # PUBLISH is computed in "Decide what to build" so pull requests never publish anything
       - name: Login to GitHub Container Registry
         uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         if: env.PUBLISH == 'true'
@@ -170,4 +198,3 @@ jobs:
           # https://github.com/coreos/rpm-ostree/issues/5509
           # use old bundle format, so we can use newer cosign 3.X.X instead of 2.X.X
           cosign sign -y --new-bundle-format=false --use-signing-config=false --key env://COSIGN_PRIVATE_KEY ${IMAGE_REGISTRY}/${IMAGE_NAME}@${DIGEST}
-
