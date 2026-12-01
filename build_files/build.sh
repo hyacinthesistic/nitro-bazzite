@@ -310,15 +310,10 @@ KDIR="/usr/src/kernels/${KVER}"
     # Makefile ignores them; the vermagic check below catches a wrong build.
     MAKE_VARS=(KVER="${KVER}" KDIR="${KDIR}" SYSSRC="${KDIR}" KERNEL_UNAME="${KVER}")
     make "${MAKE_VARS[@]}" modules
-    make "${MAKE_VARS[@]}" uvm-bridge
-    make "${MAKE_VARS[@]}" modeset-bridge
 )
 
-NVDRIVER_KOS=(
-    /tmp/nvdriver/kernel-open/nvidia_rs.ko
-    /tmp/nvdriver/kernel-open/uvm_bridge/nvidia_rs_uvm_bridge.ko
-    /tmp/nvdriver/kernel-open/modeset_bridge/nvidia_rs_modeset_bridge.ko
-)
+mapfile -t NVDRIVER_KOS < <(find /tmp/nvdriver/kernel-open -name '*.ko' -type f)
+(( ${#NVDRIVER_KOS[@]} )) || { echo "no .ko files built"; exit 1; }
 
 for ko in "${NVDRIVER_KOS[@]}"; do
     [[ -f "${ko}" ]] || { echo "missing ${ko}"; exit 1; }
