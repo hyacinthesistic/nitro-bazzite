@@ -84,8 +84,13 @@ rm -f /tmp/vmlinuz.signed /tmp/kernel-signing.pem
 # The repo is already on the image but disabled: /usr/share/dnf5/repos.d/negativo17-fedora-nvidia.repo
 # ---------------------------------------------------------------------------
 echo ">>> Reinstalling NVIDIA userspace + dkms-nvidia (${NV_VER})"
+# dkms-nvidia's %post runs DKMS for the CI runner's kernel (uname -r), which has no
+# headers here. Install the DKMS pieces without scriptlets, register/build them ourselves below.
+dnf5 -y install --enable-repo=fedora-nvidia --setopt=tsflags=noscripts dkms dkms-nvidia
+
+# everything else with normal scriptlets (nvidia-kmod is satisfied by dkms-nvidia)
 dnf5 -y install --enable-repo=fedora-nvidia \
-  dkms dkms-nvidia nvidia-driver nvidia-driver-cuda nvidia-settings nvidia-xconfig xorg-x11-nvidia
+  nvidia-driver nvidia-driver-cuda nvidia-settings nvidia-xconfig xorg-x11-nvidia
 
 INSTALLED_NV="$(rpm -q --qf '%{VERSION}\n' nvidia-driver)"
 [[ "${INSTALLED_NV}" == "${NV_VER}" ]] || { echo "nvidia-driver is ${INSTALLED_NV}, expected ${NV_VER}"; exit 1; }
