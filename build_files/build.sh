@@ -294,6 +294,8 @@ dnf5 install -y rustup
 rm -rf /tmp/nvdriver && mkdir -p /tmp/nvdriver
 curl -fsSL "https://github.com/QuixiAI/nvdriver/archive/${NVDRIVER_COMMIT}.tar.gz" \
     | tar -xz -C /tmp/nvdriver --strip-components=1
+# newer kernels removed drm_driver.date; the field is cosmetic
+sed -i '/^[[:space:]]*\.date[[:space:]]*=/d' /tmp/nvdriver/kernel-open/nvidia-drm/nvidia_rs_drm.c
 
 KDIR="/usr/src/kernels/${KVER}"
 
