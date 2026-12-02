@@ -14,8 +14,6 @@ set -ouex pipefail
 
 # Automatically detect the latest version of NVIDIA
 NV_VER="$(dnf5 repoquery --enable-repo=fedora-nvidia --latest-limit=1 --qf '%{version}\n' dkms-nvidia | sort -V | tail -n1)"
-<<<<<<< HEAD:build_files/cachyos-kernel.sh
-=======
 
 # 1 = Clang ThinLTO kernel (kernel-cachyos-lto), 0 = GCC kernel (kernel-cachyos)
 CACHYOS_LTO=1
@@ -26,7 +24,6 @@ else
     KCOPR=bieszczaders/kernel-cachyos
     KPKG=kernel-cachyos
 fi
->>>>>>> cachyos-lto-test:build_files/cachyos-kernel-lto.sh
 
 # Reuses the Linuwu key/cert to sign the kernel AND the NVIDIA modules.
 SIGN_KEY=/run/secrets/linuwu_key
