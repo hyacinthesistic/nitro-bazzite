@@ -12,7 +12,7 @@ on:
   push:
     branches:
       - main
-      - cachyos-test
+      - cachyos-*
     paths-ignore:
       - '**/README.md'
   workflow_dispatch:
@@ -52,7 +52,7 @@ jobs:
           fi
 
           PUBLISH=false
-          if [[ "${GITHUB_EVENT_NAME}" != "pull_request" && ( "${BUILD_REF}" == "main" || "${BUILD_REF}" == "cachyos-test" ) ]]; then
+          if [[ "${GITHUB_EVENT_NAME}" != "pull_request" && ( "${BUILD_REF}" == "main" || "${BUILD_REF}" == cachyos-* ) ]]; then
             PUBLISH=true
           fi
 
@@ -129,8 +129,8 @@ jobs:
       - name: Generate Build Tags
         id: gen-build-tags
         run: |
-          if [[ "${BUILD_REF}" == "cachyos-test" ]]; then
-            alias_tags="cachyos-test"
+          if [[ "${BUILD_REF}" == cachyos-* ]]; then
+            alias_tags="${BUILD_REF}"
           else
             alias_tags="$(just generate-build-tags \
                           ${IMAGE_NAME} \
