@@ -257,6 +257,8 @@ mkdir -p /tmp/linuwu
 curl -fsSL "https://github.com/0x7375646F/Linuwu-Sense/archive/${LINUWU_COMMIT}.tar.gz" \
     | tar -xz -C /tmp/linuwu --strip-components=1
 
+# the LTO kernel is built with Clang, so build the module with Clang too
+if [[ "${KVER}" == *lto* ]]; then export LLVM=1; fi
 (cd /tmp/linuwu && make KVER="${KVER}" KDIR="/usr/src/kernels/${KVER}")
 
 "/usr/src/kernels/${KVER}/scripts/sign-file" sha256 "${SIGN_KEY}" "${SIGN_CERT}" /tmp/linuwu/src/linuwu_sense.ko
