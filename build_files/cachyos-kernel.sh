@@ -12,9 +12,8 @@
 # Do NOT wrap the call in `|| echo ...`. A half-swapped image must fail the build.
 set -ouex pipefail
 
-# NVIDIA userspace and kernel module versions must match exactly.
-# The stock image ships 620.73.04; the check below aborts on any mismatch.
-NV_VER="620.73.04"
+# Automatically detect the latest version of NVIDIA
+NV_VER="$(dnf5 repoquery --enable-repo=fedora-nvidia --latest-limit=1 --qf '%{version}\n' dkms-nvidia | sort -V | tail -n1)"
 
 # Reuses the Linuwu key/cert to sign the kernel AND the NVIDIA modules.
 SIGN_KEY=/run/secrets/linuwu_key
