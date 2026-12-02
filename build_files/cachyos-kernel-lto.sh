@@ -1,6 +1,6 @@
 #!/bin/bash
 # EXPERIMENTAL: replace the Bazzite kernel with bieszczaders/kernel-cachyos
-# and bring NVIDIA back for it (negativo17 userspace + dkms-nvidia, signed with linuwu key).
+# and bring NVIDIA back for it (negativo17 userspace + dkms-nvidia, signed with your key).
 # Adapted from zebcarnell/bazzite-cachyos (files/scripts/install-cachyos-kernel.sh),
 # which itself adapts sihawken/cachyos-kernel-bazzite-dx.
 #
@@ -12,9 +12,18 @@
 # Do NOT wrap the call in `|| echo ...`. A half-swapped image must fail the build.
 set -ouex pipefail
 
-# NVIDIA userspace and kernel module versions must match exactly.
-# The stock image ships 620.73.04; the check below aborts on any mismatch.
-NV_VER="620.73.04"
+# Automatically detect the latest version of NVIDIA
+NV_VER="$(dnf5 repoquery --enable-repo=fedora-nvidia --latest-limit=1 --qf '%{version}\n' dkms-nvidia | sort -V | tail -n1)"
+
+# 1 = Clang ThinLTO kernel (kernel-cachyos-lto), 0 = GCC kernel (kernel-cachyos)
+CACHYOS_LTO=1
+if [[ "${CACHYOS_LTO}" == "1" ]]; then
+    KCOPR=bieszczaders/kernel-cachyos-lto
+    KPKG=kernel-cachyos-lto
+else
+    KCOPR=bieszczaders/kernel-cachyos
+    KPKG=kernel-cachyos
+fi
 
 # Reuses the Linuwu key/cert to sign the kernel AND the NVIDIA modules.
 SIGN_KEY=/run/secrets/linuwu_key
@@ -35,7 +44,7 @@ chmod +x 05-rpmostree.install 50-dracut.install
 popd
 
 dnf5 install -y dnf5-plugins sbsigntools
-dnf5 -y copr enable bieszczaders/kernel-cachyos
+dnf5 -y copr enable "${KCOPR}"
 
 echo ">>> Removing stock kernel packages"
 # This also removes everything depending on them (kmod-nvidia, nvidia-driver, ublue akmods...).
@@ -46,9 +55,9 @@ dnf5 -y remove \
 rm -rf /usr/lib/modules/*
 
 echo ">>> Installing kernel-cachyos"
-dnf5 -y install --allowerasing kernel-cachyos kernel-cachyos-devel-matched
+dnf5 -y install --allowerasing "${KPKG}" "${KPKG}-devel-matched"
 
-dnf5 -y copr disable bieszczaders/kernel-cachyos
+dnf5 -y copr disable "${KCOPR}"
 
 echo ">>> Restoring kernel-install hooks"
 pushd /usr/lib/kernel/install.d
@@ -66,6 +75,8 @@ check_one_kernel() {
 }
 check_one_kernel
 [[ "${KVER}" == *cachy* ]] || { echo "kernel '${KVER}' is not a CachyOS kernel"; exit 1; }
+if [[ "${CACHYOS_LTO}" == "1" && "${KVER}" != *lto* ]]; then echo "expected an LTO kernel, got ${KVER}"; exit 1; fi
+if [[ "${CACHYOS_LTO}" != "1" && "${KVER}" == *lto* ]]; then echo "expected a GCC kernel, got ${KVER}"; exit 1; fi
 KDIR="/usr/src/kernels/${KVER}"
 [[ -d "${KDIR}" ]] || { echo "kernel-devel for ${KVER} is missing"; exit 1; }
 VMLINUZ="/usr/lib/modules/${KVER}/vmlinuz"
@@ -84,13 +95,8 @@ rm -f /tmp/vmlinuz.signed /tmp/kernel-signing.pem
 # The repo is already on the image but disabled: /usr/share/dnf5/repos.d/negativo17-fedora-nvidia.repo
 # ---------------------------------------------------------------------------
 echo ">>> Reinstalling NVIDIA userspace + dkms-nvidia (${NV_VER})"
-# dkms-nvidia's %post runs DKMS for the CI runner's kernel (uname -r), which has no
-# headers here. Install the DKMS pieces without scriptlets, register/build them ourselves below.
-dnf5 -y install --enable-repo=fedora-nvidia --setopt=tsflags=noscripts dkms dkms-nvidia
-
-# everything else with normal scriptlets (nvidia-kmod is satisfied by dkms-nvidia)
 dnf5 -y install --enable-repo=fedora-nvidia \
-  nvidia-driver nvidia-driver-cuda nvidia-settings nvidia-xconfig xorg-x11-nvidia
+  dkms dkms-nvidia nvidia-driver nvidia-driver-cuda nvidia-settings nvidia-xconfig xorg-x11-nvidia
 
 INSTALLED_NV="$(rpm -q --qf '%{VERSION}\n' nvidia-driver)"
 [[ "${INSTALLED_NV}" == "${NV_VER}" ]] || { echo "nvidia-driver is ${INSTALLED_NV}, expected ${NV_VER}"; exit 1; }
@@ -101,6 +107,12 @@ INSTALLED_DKMS_NV="$(rpm -q --qf '%{VERSION}\n' dkms-nvidia)"
 check_one_kernel
 if rpm -q kernel-core; then echo "a stock kernel-core was pulled in; aborting"; exit 1; fi
 
+if [[ "${CACHYOS_LTO}" == "1" ]]; then
+    # modules for a Clang-built kernel must be built with Clang too; kbuild reads LLVM=1 from the environment
+    dnf5 -y install clang llvm lld
+    export LLVM=1
+fi
+
 echo ">>> Building NVIDIA modules with DKMS for ${KVER}, signed with the Linuwu key"
 mkdir -p /etc/dkms/framework.conf.d
 cat > /etc/dkms/framework.conf.d/10-nitro-signing.conf <<EOF
@@ -109,7 +121,10 @@ mok_certificate="${SIGN_CERT}"
 EOF
 
 dkms add -m nvidia -v "${NV_VER}" || true   # may already be added by the package scriptlet
-dkms build   -m nvidia -v "${NV_VER}" -k "${KVER}" --kernelsourcedir "${KDIR}"
+if ! dkms build -m nvidia -v "${NV_VER}" -k "${KVER}" --kernelsourcedir "${KDIR}"; then
+    cat "/var/lib/dkms/nvidia/${NV_VER}/${KVER}/x86_64/log/make.log" || true
+    exit 1
+fi
 dkms install -m nvidia -v "${NV_VER}" -k "${KVER}" --kernelsourcedir "${KDIR}"
 dkms status
 
