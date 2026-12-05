@@ -15,7 +15,7 @@ bash /ctx/cachyos-kernel-lto.sh
 
 # this installs packages from fedora repos
 dnf5 install -y --allowerasing tuned-gui tuned-ppd earlyoom
-dnf5 install -y firefox tmux kitty krita keepassxc libreoffice libreoffice-langpack-en audacious gamemode java-latest-openjdk kdenlive irqbalance cava cheat cowsay opendoas kdotool rust cargo webkitgtk6.0 SDL3 libcurl-devel libxkbcommon-devel vulkan-loader nodejs26-npm dotnet-sdk-11.0
+dnf5 install -y firefox tmux kitty krita keepassxc libreoffice libreoffice-langpack-en audacious gamemode java-latest-openjdk kdenlive irqbalance cava cheat cowsay opendoas kdotool rust cargo webkitgtk6.0 SDL3 libcurl-devel libxkbcommon-devel vulkan-loader nodejs26-npm dotnet-sdk-11.0 qemu-kvm libvirt virt-install virt-manager edk2-ovmf swtpm swtpm-tools
 
 # installs packages from terra repos
 dnf5 install -y --enablerepo=terra discord prismlauncher peazip-qt6 superfile opencode-cli opencode-cli-bash-completion opencode-cli-fish-completion
@@ -233,7 +233,7 @@ chmod 755 /usr/bin/remove-default-flatpaks
 # dnf5 -y copr disable ublue-os/staging
 
 #### Example for enabling a System Unit File
-systemctl enable podman.socket tuned tuned-ppd earlyoom irqbalance sched-cgroup-mode
+systemctl enable podman.socket tuned tuned-ppd earlyoom irqbalance sched-cgroup-mode libvirtd.service
 
 ### Linuwu-Sense driver built and signed against the kernel inside this image
 LINUWU_COMMIT="4483b6c38b9bb963ac9ada9ca476578e0c63cc08"
